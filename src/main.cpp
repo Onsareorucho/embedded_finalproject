@@ -7,7 +7,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <RTClib.h>
-#include <or.onsare-project-1_inferencing.h>
+#include <colors_inferencing.h>
 
 // Pin definitions
 #define SD_CS_PIN 21
@@ -249,12 +249,7 @@ static void appendLog(const char *stage, const char *result, const String &detai
 bool writeToSD(const char *filename, const char *content)
 {
   myFile = SD.open(filename, O_WRITE | O_CREAT | O_TRUNC);
-  if (!myFile)
-  {
-    Serial.print("error opening ");
-    Serial.println(filename);
-    return false;
-  }
+  if (!myFile) return false;
   myFile.println(content);
   myFile.close();
   return true;
@@ -263,12 +258,7 @@ bool writeToSD(const char *filename, const char *content)
 String readFromSD(const char *filename)
 {
   myFile = SD.open(filename);
-  if (!myFile)
-  {
-    Serial.print("error opening ");
-    Serial.println(filename);
-    return String("");
-  }
+  if (!myFile) return String("");
   String code = myFile.readStringUntil('\n').substring(5);
   code.trim();
   myFile.close();
@@ -304,8 +294,6 @@ String getEnteredCode()
           code += numArr[i];
           buzzTick();
           showCodeEntry(code);
-          Serial.print("Received: ");
-          Serial.println(numArr[i]);
           lastDigitMs = millis();
           break;
         }
@@ -321,11 +309,7 @@ static bool i2s_init()
 {
   i2s.setPinsPdmRx(PDM_CLK_PIN, PDM_DATA_PIN);
   bool ok = i2s.begin(I2S_MODE_PDM_RX, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
-  if (!ok)
-  {
-    Serial.println("[ERROR] i2s.begin() failed.");
-    return false;
-  }
+  if (!ok) return false;
   const size_t warmup_samples = (size_t)(SAMPLE_RATE * WARMUP_MS / 1000);
   char *discard = (char *)malloc(warmup_samples * sizeof(int16_t));
   if (discard)
@@ -420,14 +404,8 @@ VoiceResult verifyColor(int randomIndex)
 {
   VoiceResult r{false, String(""), 0.0f};
   String randomColor = COLOURS[randomIndex - 1];
-  Serial.print("Please say the color: ");
-  Serial.println(randomIndex);
 
-  if (!inference_start(EI_CLASSIFIER_RAW_SAMPLE_COUNT))
-  {
-    Serial.println("[ERROR] Could not allocate audio buffer.");
-    return r;
-  }
+  if (!inference_start(EI_CLASSIFIER_RAW_SAMPLE_COUNT)) return r;
 
   for (int attempt = 0; attempt < VOICE_ATTEMPTS; attempt++)
   {
@@ -441,11 +419,7 @@ VoiceResult verifyColor(int randomIndex)
     ei_impulse_result_t result = {};
     EI_IMPULSE_ERROR err = run_classifier(&signal, &result, false);
 
-    if (err != EI_IMPULSE_OK)
-    {
-      Serial.printf("[ERROR] run_classifier() returned %d\n", err);
-      continue;
-    }
+    if (err != EI_IMPULSE_OK) continue;
 
     float best_val = 0.0f;
     uint8_t best_idx = 0;
@@ -459,9 +433,6 @@ VoiceResult verifyColor(int randomIndex)
     }
 
     String detectedLabel = String(result.classification[best_idx].label);
-    Serial.printf("Attempt %d: %s (%.1f%%)\n", attempt + 1,
-                  result.classification[best_idx].label, best_val * 100.0f);
-
     r.label = detectedLabel;
     r.conf = best_val;
 
@@ -469,35 +440,24 @@ VoiceResult verifyColor(int randomIndex)
     {
       r.ok = true;
       inference_end();
-      Serial.println("Color verified!");
       return r;
     }
   }
 
   inference_end();
-  Serial.println("Color verification failed.");
   return r;
 }
 
 // Setup
 void setup()
 {
-  Serial.begin(115200);
-  unsigned long t0 = millis();
-  while (!Serial && millis() - t0 < 2000)
-    delay(10);
-
   pinMode(BUZZER_PIN, OUTPUT);
   digitalWrite(BUZZER_PIN, LOW);
 
   // I2C bus + OLED
   Wire.begin();
   if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR))
-  {
-    Serial.println("[FATAL] SSD1306 init failed.");
-    while (true)
-      delay(1000);
-  }
+    while (true) delay(1000);
   display.clearDisplay();
   displayBanner("Booting...");
 
@@ -508,49 +468,16 @@ void setup()
     rtc.start();
     DateTime now = rtc.now();
     if (now.year() < 2024)
-    {
       rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
-      Serial.println("[INFO] RTC set from build time.");
-    }
-  }
-  else
-  {
-    Serial.println("[WARN] PCF8563 not found, falling back to uptime.");
   }
 
   // SD card
-  Serial.print("Initializing SD card...");
   if (!SD.begin(SD_CS_PIN))
   {
     displayBanner("SD INIT FAILED");
-    Serial.println("initialization failed!");
-    while (true)
-      delay(1000);
+    while (true) delay(1000);
   }
-  Serial.println("ok.");
-  bool wrote = writeToSD(CFG_FILE, "CODE:1234");
-  Serial.printf("[DEBUG] writeToSD returned %d\n", (int)wrote);
-
-  // Read back lock_config.txt as hex so we can see exactly what is on disk
-  {
-    File32 vf = SD.open(CFG_FILE);
-    if (!vf)
-    {
-      Serial.println("[DEBUG] verify open FAILED");
-    }
-    else
-    {
-      Serial.printf("[DEBUG] verify size=%lu bytes:", (unsigned long)vf.size());
-      while (vf.available())
-      {
-        int b = vf.read();
-        Serial.printf(" %02X", b & 0xFF);
-      }
-      Serial.println();
-      vf.close();
-    }
-  }
-
+  writeToSD(CFG_FILE, "CODE:1234");
   clearLog();
 
   IrReceiver.begin(IR_RECEIVE_PIN, DISABLE_LED_FEEDBACK);
@@ -558,33 +485,24 @@ void setup()
   if (!i2s_init())
   {
     displayBanner("MIC INIT FAILED");
-    Serial.println("[FATAL] PDM init failed — halting.");
-    while (true)
-      delay(1000);
+    while (true) delay(1000);
   }
 
   randomSeed(esp_random());
-  Serial.println("Ready.");
 }
 
 void loop()
 {
   showLocked();
-  Serial.println("Enter 4-digit code:");
 
   String enteredCode = getEnteredCode();
   String correctCode = readFromSD(CFG_FILE);
-
-  Serial.printf("[DEBUG] entered='%s' (len %u)  stored='%s' (len %u)\n",
-                enteredCode.c_str(), (unsigned)enteredCode.length(),
-                correctCode.c_str(), (unsigned)correctCode.length());
 
   if (enteredCode != correctCode)
   {
     appendLog("CODE", "FAIL", enteredCode);
     showResult(false);
     buzzFail();
-    Serial.println("Incorrect code. Access denied.");
     delay(2000);
     return;
   }
@@ -593,7 +511,6 @@ void loop()
 
   int idx = random(1, 8);
   showVoicePrompt(idx);
-  Serial.println("Code correct. Speak the color.");
 
   VoiceResult vr = verifyColor(idx);
   char detail[40];
@@ -604,14 +521,12 @@ void loop()
     appendLog("VOICE", "PASS", String(detail));
     showResult(true);
     buzzSuccess();
-    Serial.println("=== UNLOCKED ===");
   }
   else
   {
     appendLog("VOICE", "FAIL", String(detail));
     showResult(false);
     buzzFail();
-    Serial.println("Voice verification failed. Access denied.");
   }
   delay(2000);
 }
